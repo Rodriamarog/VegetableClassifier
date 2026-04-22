@@ -1,0 +1,27 @@
+# C# / .NET
+bin/
+obj/
+publish/
+*.csproj
+*.cs
+*.razor
+_Imports.razor
+Properties/
+
+# Model files (large binaries)
+*.onnx
+*.pth
+
+# Zip / temp
+*.zip
+Proyec2-20260421T191530Z-3-001/
+
+# IDE / OS
+.vs/
+.vscode/
+*.user
+Thumbs.db
+.DS_Store
+
+# Claude
+.claude/

@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Vegetable / Fruit Classifier</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #0f1117;
+            color: #e2e8f0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 1.5rem 1rem 3rem;
+            min-height: 100vh;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 1.25rem;
+        }
+
+        header h1 {
+            font-size: 1.5rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            color: #f1f5f9;
+        }
+
+        header p {
+            font-size: 0.85rem;
+            color: #64748b;
+            margin-top: 0.2rem;
+        }
+
+        #status {
+            width: 100%;
+            max-width: 480px;
+            padding: 0.45rem 1rem;
+            border-radius: 8px;
+            font-size: 0.82rem;
+            font-weight: 500;
+            text-align: center;
+            margin-bottom: 1rem;
+            letter-spacing: 0.01em;
+        }
+        #status.loading { background: #1e1a07; color: #fbbf24; border: 1px solid #92400e; }
+        #status.ready   { background: #052e16; color: #4ade80; border: 1px solid #166534; }
+        #status.error   { background: #1f0707; color: #f87171; border: 1px solid #7f1d1d; }
+
+        .video-wrapper {
+            width: 100%;
+            max-width: 480px;
+            background: #1e2130;
+            border-radius: 16px;
+            overflow: hidden;
+            aspect-ratio: 16/9;
+            border: 1px solid #1e2740;
+            box-shadow: 0 4px 24px rgba(0,0,0,0.4);
+        }
+
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        canvas { display: none; }
+
+        .controls {
+            margin-top: 1rem;
+            display: flex;
+            gap: 0.5rem;
+            justify-content: center;
+        }
+
+        button {
+            padding: 0.65rem 1.5rem;
+            border: none;
+            border-radius: 10px;
+            font-size: 0.95rem;
+            font-family: 'Inter', sans-serif;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity 0.15s, transform 0.1s;
+        }
+        button:active { transform: scale(0.97); }
+        button:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+
+        #btn-start    { background: #3b82f6; color: #fff; }
+        #btn-classify { background: #22c55e; color: #fff; }
+        #btn-stop     { background: #1e2130; color: #94a3b8; border: 1px solid #2d3748; font-size: 0.85rem; }
+
+        #error-msg {
+            width: 100%;
+            max-width: 480px;
+            background: #1f0707;
+            color: #f87171;
+            border: 1px solid #7f1d1d;
+            border-radius: 10px;
+            padding: 0.6rem 1rem;
+            margin-top: 0.75rem;
+            font-size: 0.85rem;
+        }
+
+        .result-card {
+            width: 100%;
+            max-width: 480px;
+            background: #161b2e;
+            border: 1px solid #1e2740;
+            border-radius: 16px;
+            padding: 1.25rem 1.5rem;
+            text-align: center;
+            margin-top: 1rem;
+            box-shadow: 0 2px 16px rgba(0,0,0,0.3);
+        }
+
+        .result-label {
+            font-size: 2.2rem;
+            font-weight: 700;
+            color: #4ade80;
+            letter-spacing: -0.02em;
+        }
+
+        .result-conf {
+            font-size: 0.9rem;
+            color: #64748b;
+            margin-top: 0.3rem;
+        }
+
+        .score-list {
+            list-style: none;
+            margin-top: 1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+        }
+
+        .score-list li {
+            display: grid;
+            grid-template-columns: 120px 1fr 48px;
+            align-items: center;
+            gap: 0.6rem;
+            font-size: 0.8rem;
+        }
+
+        .score-name {
+            text-align: right;
+            color: #94a3b8;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .bar-outer {
+            background: #1e2740;
+            border-radius: 99px;
+            height: 6px;
+        }
+
+        .bar-inner {
+            background: #22c55e;
+            border-radius: 99px;
+            height: 100%;
+            transition: width 0.4s ease;
+        }
+
+        .score-pct {
+            color: #475569;
+            font-size: 0.75rem;
+        }
+
+        .debug-card {
+            width: 100%;
+            max-width: 480px;
+            background: #0d1117;
+            border: 1px solid #1e2430;
+            color: #4b5563;
+            border-radius: 10px;
+            padding: 0.6rem 0.9rem;
+            font-size: 0.7rem;
+            font-family: monospace;
+            margin-top: 1rem;
+            line-height: 1.7;
+        }
+
+        #preview {
+            width: 100%;
+            max-width: 480px;
+            margin-top: 1rem;
+            text-align: center;
+        }
+
+        #preview img {
+            max-width: 100%;
+            border-radius: 12px;
+            border: 1px solid #1e2740;
+            opacity: 0.85;
+        }
+
+        #preview p {
+            font-size: 0.75rem;
+            color: #475569;
+            margin-bottom: 0.4rem;
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>Vegetable / Fruit Classifier</h1>
+    <p>Point your camera at a vegetable or fruit and tap classify.</p>
+</header>
+
+<div id="status" class="loading">Loading model...</div>
+
+<div class="video-wrapper">
+    <video id="video" playsinline muted autoplay></video>
+</div>
+<canvas id="canvas"></canvas>
+
+<div class="controls">
+    <button id="btn-start">Start Camera</button>
+    <button id="btn-classify" style="display:none">Classify Vegetable</button>
+    <button id="btn-stop"     style="display:none">Stop</button>
+</div>
+
+<div id="error-msg" style="display:none"></div>
+
+<div class="result-card" id="result-card" style="display:none">
+    <div class="result-label" id="result-label"></div>
+    <div class="result-conf"  id="result-conf"></div>
+    <ul class="score-list"    id="score-list"></ul>
+</div>
+
+<div id="preview"></div>
+
+<div class="debug-card">
+    <div id="dbg-model">Model: loading...</div>
+    <div id="dbg-pixel">Pixels: -</div>
+    <div id="dbg-logits">Logits: -</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+<script>
+const CLASS_LABELS = [
+    'Aloe Vera','Banana','Bilimbi','Cantaloupe','Cassava',
+    'Coconut','Corn','Cucumber','Curcuma','Eggplant',
+    'Galangal','Ginger','Guava','Kale','Long Beans',
+    'Mango','Melon','Orange','Paddy','Papaya',
+    'Peper Chili','Pineapple','Pomelo','Shallot','Soybeans',
+    'Spinach','Sweet Potatoes','Tobacco','Water Apple','Watermelon'
+];
+const INPUT_SIZE = 224;
+const MODEL_PATH = 'model/vegetable_classifier.onnx';
+const MEAN = [0.485, 0.456, 0.406];
+const STD  = [0.229, 0.224, 0.225];
+
+let session = null;
+let stream  = null;
+
+const video      = document.getElementById('video');
+const canvas     = document.getElementById('canvas');
+const btnStart   = document.getElementById('btn-start');
+const btnClassify= document.getElementById('btn-classify');
+const btnStop    = document.getElementById('btn-stop');
+const statusEl   = document.getElementById('status');
+const errorEl    = document.getElementById('error-msg');
+const resultCard = document.getElementById('result-card');
+const dbgModel   = document.getElementById('dbg-model');
+const dbgPixel   = document.getElementById('dbg-pixel');
+const dbgLogits  = document.getElementById('dbg-logits');
+
+async function loadModel() {
+    try {
+        ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+
+        // Load model bytes — serve from browser cache after first download.
+        const CACHE_NAME = 'vc-model-v1';
+        let modelBuffer;
+        const cache = await caches.open(CACHE_NAME);
+        const cached = await cache.match(MODEL_PATH);
+        if (cached) {
+            dbgModel.textContent = 'Model: loading from cache...';
+            modelBuffer = await cached.arrayBuffer();
+        } else {
+            dbgModel.textContent = 'Model: downloading (first time, ~43MB)...';
+            const response = await fetch(MODEL_PATH);
+            const clone = response.clone();
+            await cache.put(MODEL_PATH, clone);
+            modelBuffer = await response.arrayBuffer();
+        }
+
+        session = await ort.InferenceSession.create(modelBuffer, {
+            executionProviders: ['wasm'],
+            graphOptimizationLevel: 'all'
+        });
+        setStatus('ready', 'Model ready');
+        dbgModel.textContent = 'Model: ready | inputs: ' + session.inputNames + ' | outputs: ' + session.outputNames;
+    } catch (e) {
+        setStatus('error', 'Model error: ' + e.message);
+        dbgModel.textContent = 'Model error: ' + e.message;
+    }
+}
+
+btnStart.addEventListener('click', async () => {
+    hideError();
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+        btnStart.style.display    = 'none';
+        btnClassify.style.display = '';
+        btnStop.style.display     = '';
+    } catch (e) {
+        showError('Camera error: ' + e.message);
+    }
+});
+
+btnStop.addEventListener('click', () => {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null;
+    video.srcObject = null;
+    btnStart.style.display    = '';
+    btnClassify.style.display = 'none';
+    btnStop.style.display     = 'none';
+    resultCard.style.display  = 'none';
+    document.getElementById('preview').innerHTML = '';
+});
+
+btnClassify.addEventListener('click', async () => {
+    if (!session) { showError('Model not loaded yet.'); return; }
+    hideError();
+    btnClassify.disabled = true;
+    btnClassify.textContent = 'Classifying...';
+
+    try {
+        // Crop the video frame to match exactly what object-fit:cover shows in the video element.
+        // The video stream is full camera resolution (e.g. 1280x720 landscape or 720x1280 portrait).
+        // The video element displays a 16:9 box cropped from the center of that stream.
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+        const displayW = video.clientWidth;
+        const displayH = video.clientHeight;
+        const displayRatio = displayW / displayH;
+        const videoRatio   = vw / vh;
+
+        let srcX, srcY, srcW, srcH;
+        if (videoRatio > displayRatio) {
+            // Video is wider than display box — crop sides
+            srcH = vh;
+            srcW = vh * displayRatio;
+            srcX = (vw - srcW) / 2;
+            srcY = 0;
+        } else {
+            // Video is taller than display box — crop top/bottom
+            srcW = vw;
+            srcH = vw / displayRatio;
+            srcX = 0;
+            srcY = (vh - srcH) / 2;
+        }
+
+        canvas.width  = srcW;
+        canvas.height = srcH;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, srcX, srcY, srcW, srcH, 0, 0, srcW, srcH);
+
+        const dataUrl = canvas.toDataURL('image/png');
+        document.getElementById('preview').innerHTML =
+            '<p>Captured frame</p><img src="' + dataUrl + '" alt="Captured frame">';
+
+        const offscreen = document.createElement('canvas');
+        offscreen.width = offscreen.height = INPUT_SIZE;
+        const octx = offscreen.getContext('2d');
+        octx.drawImage(canvas, 0, 0, INPUT_SIZE, INPUT_SIZE);
+        const imageData = octx.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE);
+        const pixels = imageData.data;
+
+        const cx = ((INPUT_SIZE / 2) | 0);
+        const ci = (cx * INPUT_SIZE + cx) * 4;
+        dbgPixel.textContent = `Center pixel: R=${pixels[ci]} G=${pixels[ci+1]} B=${pixels[ci+2]} A=${pixels[ci+3]}`;
+
+        const tensorData = new Float32Array(3 * INPUT_SIZE * INPUT_SIZE);
+        const n = INPUT_SIZE * INPUT_SIZE;
+        for (let i = 0; i < n; i++) {
+            tensorData[0 * n + i] = (pixels[i*4+0] / 255 - MEAN[0]) / STD[0];
+            tensorData[1 * n + i] = (pixels[i*4+1] / 255 - MEAN[1]) / STD[1];
+            tensorData[2 * n + i] = (pixels[i*4+2] / 255 - MEAN[2]) / STD[2];
+        }
+
+        const inputName = session.inputNames[0];
+        const tensor = new ort.Tensor('float32', tensorData, [1, 3, INPUT_SIZE, INPUT_SIZE]);
+        const results = await session.run({ [inputName]: tensor });
+        const logits  = Array.from(results[session.outputNames[0]].data);
+
+        const top5 = logits.map((v,i) => ({v,i})).sort((a,b) => b.v-a.v).slice(0,5);
+        dbgLogits.textContent = 'Logits max=' + Math.max(...logits).toFixed(3) +
+            ' min=' + Math.min(...logits).toFixed(3) + ' | ' +
+            top5.map(x => `[${x.i}] ${CLASS_LABELS[x.i]}: ${x.v.toFixed(3)}`).join(' | ');
+
+        const probs = softmax(logits);
+        const scored = probs.map((p,i) => ({ label: CLASS_LABELS[i], p })).sort((a,b) => b.p-a.p);
+
+        document.getElementById('result-label').textContent = scored[0].label;
+        document.getElementById('result-conf').textContent  = 'Confidence: ' + (scored[0].p * 100).toFixed(1) + '%';
+
+        const list = document.getElementById('score-list');
+        list.innerHTML = scored.slice(0,5).map(s => `
+            <li>
+                <span class="score-name">${s.label}</span>
+                <div class="bar-outer"><div class="bar-inner" style="width:${(s.p*100).toFixed(0)}%"></div></div>
+                <span class="score-pct">${(s.p*100).toFixed(1)}%</span>
+            </li>`).join('');
+
+        resultCard.style.display = '';
+    } catch(e) {
+        showError('Classification error: ' + e.message);
+    }
+
+    btnClassify.disabled = false;
+    btnClassify.textContent = 'Classify Vegetable';
+});
+
+function softmax(logits) {
+    const max = Math.max(...logits);
+    const exps = logits.map(x => Math.exp(x - max));
+    const sum  = exps.reduce((a,b) => a+b, 0);
+    return exps.map(e => e/sum);
+}
+
+function setStatus(cls, msg) {
+    statusEl.className = cls;
+    statusEl.textContent = msg;
+}
+
+function showError(msg) {
+    errorEl.textContent = msg;
+    errorEl.style.display = '';
+}
+
+function hideError() {
+    errorEl.style.display = 'none';
+}
+
+loadModel();
+</script>
+</body>
+</html>
