@@ -248,67 +248,25 @@
     <div id="dbg-logits">Logits: -</div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
 <script>
-const CLASS_LABELS = [
-    'Aloe Vera','Banana','Bilimbi','Cantaloupe','Cassava',
-    'Coconut','Corn','Cucumber','Curcuma','Eggplant',
-    'Galangal','Ginger','Guava','Kale','Long Beans',
-    'Mango','Melon','Orange','Paddy','Papaya',
-    'Peper Chili','Pineapple','Pomelo','Shallot','Soybeans',
-    'Spinach','Sweet Potatoes','Tobacco','Water Apple','Watermelon'
-];
-const INPUT_SIZE = 224;
-const MODEL_PATH = 'model/vegetable_classifier.onnx';
-const MEAN = [0.485, 0.456, 0.406];
-const STD  = [0.229, 0.224, 0.225];
+let stream = null;
 
-let session = null;
-let stream  = null;
+const video       = document.getElementById('video');
+const canvas      = document.getElementById('canvas');
+const btnStart    = document.getElementById('btn-start');
+const btnClassify = document.getElementById('btn-classify');
+const btnStop     = document.getElementById('btn-stop');
+const statusEl    = document.getElementById('status');
+const errorEl     = document.getElementById('error-msg');
+const resultCard  = document.getElementById('result-card');
+const dbgModel    = document.getElementById('dbg-model');
+const dbgPixel    = document.getElementById('dbg-pixel');
+const dbgLogits   = document.getElementById('dbg-logits');
 
-const video      = document.getElementById('video');
-const canvas     = document.getElementById('canvas');
-const btnStart   = document.getElementById('btn-start');
-const btnClassify= document.getElementById('btn-classify');
-const btnStop    = document.getElementById('btn-stop');
-const statusEl   = document.getElementById('status');
-const errorEl    = document.getElementById('error-msg');
-const resultCard = document.getElementById('result-card');
-const dbgModel   = document.getElementById('dbg-model');
-const dbgPixel   = document.getElementById('dbg-pixel');
-const dbgLogits  = document.getElementById('dbg-logits');
-
-async function loadModel() {
-    try {
-        ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
-
-        // Load model bytes — serve from browser cache after first download.
-        const CACHE_NAME = 'vc-model-v1';
-        let modelBuffer;
-        const cache = await caches.open(CACHE_NAME);
-        const cached = await cache.match(MODEL_PATH);
-        if (cached) {
-            dbgModel.textContent = 'Model: loading from cache...';
-            modelBuffer = await cached.arrayBuffer();
-        } else {
-            dbgModel.textContent = 'Model: downloading (first time, ~43MB)...';
-            const response = await fetch(MODEL_PATH);
-            const clone = response.clone();
-            await cache.put(MODEL_PATH, clone);
-            modelBuffer = await response.arrayBuffer();
-        }
-
-        session = await ort.InferenceSession.create(modelBuffer, {
-            executionProviders: ['wasm'],
-            graphOptimizationLevel: 'all'
-        });
-        setStatus('ready', 'Model ready');
-        dbgModel.textContent = 'Model: ready | inputs: ' + session.inputNames + ' | outputs: ' + session.outputNames;
-    } catch (e) {
-        setStatus('error', 'Model error: ' + e.message);
-        dbgModel.textContent = 'Model error: ' + e.message;
-    }
-}
+setStatus('ready', 'Ready');
+dbgModel.textContent = 'Model: server-side (FastAPI)';
+dbgPixel.textContent = 'Pixels: -';
+dbgLogits.textContent = 'Logits: -';
 
 btnStart.addEventListener('click', async () => {
     hideError();
@@ -339,104 +297,64 @@ btnStop.addEventListener('click', () => {
 });
 
 btnClassify.addEventListener('click', async () => {
-    if (!session) { showError('Model not loaded yet.'); return; }
     hideError();
     btnClassify.disabled = true;
     btnClassify.textContent = 'Classifying...';
 
     try {
-        // Crop the video frame to match exactly what object-fit:cover shows in the video element.
-        // The video stream is full camera resolution (e.g. 1280x720 landscape or 720x1280 portrait).
-        // The video element displays a 16:9 box cropped from the center of that stream.
         const vw = video.videoWidth;
         const vh = video.videoHeight;
-        const displayW = video.clientWidth;
-        const displayH = video.clientHeight;
-        const displayRatio = displayW / displayH;
+        const displayRatio = video.clientWidth / video.clientHeight;
         const videoRatio   = vw / vh;
 
         let srcX, srcY, srcW, srcH;
         if (videoRatio > displayRatio) {
-            // Video is wider than display box — crop sides
-            srcH = vh;
-            srcW = vh * displayRatio;
-            srcX = (vw - srcW) / 2;
-            srcY = 0;
+            srcH = vh; srcW = vh * displayRatio;
+            srcX = (vw - srcW) / 2; srcY = 0;
         } else {
-            // Video is taller than display box — crop top/bottom
-            srcW = vw;
-            srcH = vw / displayRatio;
-            srcX = 0;
-            srcY = (vh - srcH) / 2;
+            srcW = vw; srcH = vw / displayRatio;
+            srcX = 0; srcY = (vh - srcH) / 2;
         }
 
-        canvas.width  = srcW;
+        canvas.width = srcW;
         canvas.height = srcH;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(video, srcX, srcY, srcW, srcH, 0, 0, srcW, srcH);
+        canvas.getContext('2d').drawImage(video, srcX, srcY, srcW, srcH, 0, 0, srcW, srcH);
 
-        const dataUrl = canvas.toDataURL('image/png');
         document.getElementById('preview').innerHTML =
-            '<p>Captured frame</p><img src="' + dataUrl + '" alt="Captured frame">';
+            '<p>Captured frame</p><img src="' + canvas.toDataURL('image/png') + '" alt="Captured frame">';
 
-        const offscreen = document.createElement('canvas');
-        offscreen.width = offscreen.height = INPUT_SIZE;
-        const octx = offscreen.getContext('2d');
-        octx.drawImage(canvas, 0, 0, INPUT_SIZE, INPUT_SIZE);
-        const imageData = octx.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE);
-        const pixels = imageData.data;
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+        const form = new FormData();
+        form.append('file', blob, 'frame.jpg');
 
-        const cx = ((INPUT_SIZE / 2) | 0);
-        const ci = (cx * INPUT_SIZE + cx) * 4;
-        dbgPixel.textContent = `Center pixel: R=${pixels[ci]} G=${pixels[ci+1]} B=${pixels[ci+2]} A=${pixels[ci+3]}`;
+        setStatus('loading', 'Classifying...');
+        const res = await fetch('/classify', { method: 'POST', body: form });
+        if (!res.ok) throw new Error('Server error: ' + res.status);
+        const data = await res.json();
 
-        const tensorData = new Float32Array(3 * INPUT_SIZE * INPUT_SIZE);
-        const n = INPUT_SIZE * INPUT_SIZE;
-        for (let i = 0; i < n; i++) {
-            tensorData[0 * n + i] = (pixels[i*4+0] / 255 - MEAN[0]) / STD[0];
-            tensorData[1 * n + i] = (pixels[i*4+1] / 255 - MEAN[1]) / STD[1];
-            tensorData[2 * n + i] = (pixels[i*4+2] / 255 - MEAN[2]) / STD[2];
-        }
+        setStatus('ready', 'Ready');
+        dbgLogits.textContent = 'Top: ' + data.top5.map(x => `${x.label} ${(x.confidence*100).toFixed(1)}%`).join(' | ');
 
-        const inputName = session.inputNames[0];
-        const tensor = new ort.Tensor('float32', tensorData, [1, 3, INPUT_SIZE, INPUT_SIZE]);
-        const results = await session.run({ [inputName]: tensor });
-        const logits  = Array.from(results[session.outputNames[0]].data);
-
-        const top5 = logits.map((v,i) => ({v,i})).sort((a,b) => b.v-a.v).slice(0,5);
-        dbgLogits.textContent = 'Logits max=' + Math.max(...logits).toFixed(3) +
-            ' min=' + Math.min(...logits).toFixed(3) + ' | ' +
-            top5.map(x => `[${x.i}] ${CLASS_LABELS[x.i]}: ${x.v.toFixed(3)}`).join(' | ');
-
-        const probs = softmax(logits);
-        const scored = probs.map((p,i) => ({ label: CLASS_LABELS[i], p })).sort((a,b) => b.p-a.p);
-
-        document.getElementById('result-label').textContent = scored[0].label;
-        document.getElementById('result-conf').textContent  = 'Confidence: ' + (scored[0].p * 100).toFixed(1) + '%';
+        document.getElementById('result-label').textContent = data.label;
+        document.getElementById('result-conf').textContent  = 'Confidence: ' + (data.confidence * 100).toFixed(1) + '%';
 
         const list = document.getElementById('score-list');
-        list.innerHTML = scored.slice(0,5).map(s => `
+        list.innerHTML = data.top5.map(s => `
             <li>
                 <span class="score-name">${s.label}</span>
-                <div class="bar-outer"><div class="bar-inner" style="width:${(s.p*100).toFixed(0)}%"></div></div>
-                <span class="score-pct">${(s.p*100).toFixed(1)}%</span>
+                <div class="bar-outer"><div class="bar-inner" style="width:${(s.confidence*100).toFixed(0)}%"></div></div>
+                <span class="score-pct">${(s.confidence*100).toFixed(1)}%</span>
             </li>`).join('');
 
         resultCard.style.display = '';
     } catch(e) {
+        setStatus('ready', 'Ready');
         showError('Classification error: ' + e.message);
     }
 
     btnClassify.disabled = false;
     btnClassify.textContent = 'Classify Vegetable';
 });
-
-function softmax(logits) {
-    const max = Math.max(...logits);
-    const exps = logits.map(x => Math.exp(x - max));
-    const sum  = exps.reduce((a,b) => a+b, 0);
-    return exps.map(e => e/sum);
-}
 
 function setStatus(cls, msg) {
     statusEl.className = cls;
@@ -451,8 +369,6 @@ function showError(msg) {
 function hideError() {
     errorEl.style.display = 'none';
 }
-
-loadModel();
 </script>
 </body>
 </html>
